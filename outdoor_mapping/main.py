@@ -44,7 +44,15 @@ def init(config):
         if mapping:
             mapping.close()
         settings = dict(config)
-        mapping = Mapping(config.get("data_dir", "rbnx-build/data"), {**(config.get("limits") or {}), "example_data": config.get("example_data", False), "origin_wgs84":config.get("origin_wgs84"), "reference_point":config.get("reference_point","gnss_antenna"), "locomotion_mode": config.get("locomotion_mode", "legged"), "gait_code_map": (config.get("gait") or {}).get("code_map") if config.get("locomotion_mode", "legged") == "legged" else None})
+        mapping = Mapping(config.get("data_dir", "rbnx-build/data"), {
+            **(config.get("limits") or {}),
+            "example_data": config.get("example_data", False),
+            "origin_wgs84": config.get("origin_wgs84"),
+            "reference_point": config.get("reference_point", "gnss_antenna"),
+            "locomotion_mode": config.get("locomotion_mode", "legged"),
+            "gait_code_map": (config.get("gait") or {}).get("code_map") if config.get("locomotion_mode", "legged") == "legged" else None,
+            "planning_only": config.get("planning_only", False),
+        })
         seed_example_map(mapping)
         if config.get("initial_map_id"):
             mapping.load_map(config["initial_map_id"])
@@ -59,6 +67,9 @@ def activate():
     if mapping is None:
         return Err("Initialize first")
     if active:
+        return Ok()
+    if settings.get("planning_only"):
+        active = True
         return Ok()
     try:
         inputs = Inputs(service, mapping, settings)
@@ -89,6 +100,8 @@ def shutdown():
 def invoke(name, payload):
     if mapping is None:
         raise ValueError("Service is not initialized")
+    if settings.get("planning_only") and name in ("capture", "preview_merge", "apply_merge", "save_map", "delete_map"):
+        raise ValueError("This deployment only loads and plans on saved maps")
     if name == "capture" and payload.get("action") in ("start", "resume") and not active:
         raise ValueError("Activate the service before recording")
     if name == "status":

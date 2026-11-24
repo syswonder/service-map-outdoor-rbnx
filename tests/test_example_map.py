@@ -1,8 +1,39 @@
 """The bundled example map seeds fresh data dirs and never touches used ones."""
 import json
 
+import pytest
+
+from outdoor_mapping import main
 from outdoor_mapping.core import Mapping
 from outdoor_mapping.main import seed_example_map
+
+
+def test_planning_only_does_not_start_inputs_or_modify_maps(tmp_path, monkeypatch):
+    def unexpected_inputs(*args):
+        pytest.fail("Planning only must not initialize sensor inputs")
+
+    monkeypatch.setattr(main, "Inputs", unexpected_inputs)
+    monkeypatch.setattr(main, "mapping", None)
+    monkeypatch.setattr(main, "settings", {})
+    monkeypatch.setattr(main, "active", False)
+    recorded_state = tmp_path / "recordings" / "existing" / "session.json"
+    recorded_state.parent.mkdir(parents=True)
+    recorded_state.write_text('{"state":"paused"}')
+    lifecycle = tmp_path / "lifecycle.json"
+    lifecycle.write_text('{"generation":12}')
+    try:
+        main.init({"data_dir": str(tmp_path), "planning_only": True})
+        main.activate()
+        assert main.invoke("status", {})["active"]
+        assert main.invoke("status", {})["map_id"] == "example-campus"
+        assert [item["map_id"] for item in json.loads(main.invoke("list_maps", {})["maps_json"])] == ["example-campus"]
+        for operation in ("capture", "save_map", "delete_map", "apply_merge"):
+            with pytest.raises(ValueError, match="only loads and plans"):
+                main.invoke(operation, {})
+    finally:
+        main.deactivate()
+    assert json.loads(recorded_state.read_text())["state"] == "paused"
+    assert json.loads(lifecycle.read_text())["generation"] == 12
 
 
 def test_seed_imports_and_loads_example_into_empty_dir(tmp_path, monkeypatch):

@@ -36,16 +36,18 @@ class Mapping:
                     or not -90 < origin['latitude'] < 90 or not -180 <= origin['longitude'] <= 180):
                 raise ValueError('base_link recording requires explicit origin_wgs84 shared with localization')
         self.store = MapStore(directory)
-        self.store.recover_recordings()
         self.recorder = Recorder(self.store, self.config)
         self.lock = threading.RLock()
         self.current = None
         self.draft = None
         self.merge = None
-        lifecycle_file = self.store.root / "lifecycle.json"
-        previous = json.loads(lifecycle_file.read_text())["generation"] if lifecycle_file.exists() else 0
-        self.generation = previous + 1
-        write_json(lifecycle_file, dict(generation=self.generation))
+        self.generation = 0
+        if not self.config.get("planning_only"):
+            self.store.recover_recordings()
+            lifecycle_file = self.store.root / "lifecycle.json"
+            previous = json.loads(lifecycle_file.read_text())["generation"] if lifecycle_file.exists() else 0
+            self.generation = previous + 1
+            write_json(lifecycle_file, dict(generation=self.generation))
         self.on_lifecycle = None
 
     def _quota(self):

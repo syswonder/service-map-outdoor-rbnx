@@ -15,6 +15,10 @@ properties:
     properties:
       latitude: {type: number}
       longitude: {type: number}
+  planning_only:
+    type: boolean
+    default: false
+    description: Load and plan without sensor subscriptions or edits to existing maps; an empty library still gets the bundled example.
   locomotion_mode:
     type: string
     enum: [legged, wheeled]
