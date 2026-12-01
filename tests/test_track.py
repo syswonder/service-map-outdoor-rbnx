@@ -1,6 +1,6 @@
 """Core geometry checks for the selected weighted-smoothing pipeline."""
 from outdoor_mapping.network import build
-from outdoor_mapping.track import distance, resample, simplify, smooth
+from outdoor_mapping.track import distance, filter_track, resample, simplify, smooth
 
 
 def samples(coordinates):
@@ -8,6 +8,38 @@ def samples(coordinates):
                  segment=0, quality=4, grade='fixed', gait_code=4097, gait='flat',
                  reference_point='base_link', origin_wgs84={'latitude':30.,'longitude':120.})
             for i,(x,y) in enumerate(coordinates)]
+
+
+def test_geometry_does_not_depend_on_delivery_speed_or_duplicate_times():
+    coordinates = [(i*.1, .01*(-1)**i) for i in range(41)]
+    regular = samples(coordinates)
+    burst = [dict(p, time_s=0., utc='0') for p in regular]
+    expected = build(regular, 'same')['network']
+    assert build(burst, 'same')['network'] == expected
+    assert len(expected['roads']) == 1
+
+
+def test_geometry_rejects_isolated_excursion_but_keeps_persistent_displacement():
+    raw = samples([(i*.1, 0.) for i in range(21)])
+    raw[10]['y'] = 5.
+    chunks, report = filter_track(raw)
+    assert [p['index'] for p in report['rejected']] == [10]
+    assert len(chunks) == 1
+    moved = samples([(i*.1, 0. if i<10 else 5.) for i in range(21)])
+    chunks, report = filter_track(moved)
+    assert not report['rejected'] and not report['gaps']
+
+
+def test_only_acquisition_outages_split_batched_localization():
+    raw = samples([(i*.1, 0.) for i in range(41)])
+    for i,p in enumerate(raw):
+        p.update(pose_stamp_s=i*.1, time_s=i*.1+(5. if i>=20 else 0.))
+    chunks, report = filter_track(raw)
+    assert len(chunks) == 1 and not report['gaps']
+    for p in raw[20:]:p['pose_stamp_s'] += 3.
+    chunks, report = filter_track(raw)
+    assert len(chunks) == 2 and len(report['gaps']) == 1
+    assert report['gaps'][0]['duration_s'] > 3.
 
 
 def test_smoothing_reduces_noise_without_cutting_right_angle():

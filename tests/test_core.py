@@ -24,6 +24,70 @@ def feed(service, i, quality=4, gait=0x1001, north=0):
     service.observe("fix", dict(latitude=30.+north*.00001, longitude=120.+i*.00001), "fix")
 
 
+def test_raw_rtk_capture_ignores_fused_pose(mapping):
+    feed(mapping, 0)
+    # A faulty fusion pose must neither block RTK capture nor become a point.
+    mapping.observe('localization', {'capture_ready': False, 'pose': {'x': 999., 'y': 999.}}, 'fusion')
+    assert mapping.status()['ready']
+    mapping.capture({'action': 'start', 'new_map': True})
+    feed(mapping, 1)
+    assert mapping.recorder.session['reference_point'] == 'gnss_antenna'
+    assert len(mapping.recorder.points) == 2
+    assert [p['longitude'] for p in mapping.recorder.points] == [120., 120.00001]
+    assert all('x' not in p and 'yaw' not in p for p in mapping.recorder.points)
+    mapping.close()
+
+
+@pytest.mark.parametrize('stored_reference', ['base_link', None])
+def test_loaded_body_map_origin_allows_new_recording(tmp_path, stored_reference):
+    origin = {'latitude': 30.1, 'longitude': 120.1}
+    service = Mapping(tmp_path, {'reference_point': 'base_link',
+                                'origin_wgs84': {'latitude': 30., 'longitude': 120.} if stored_reference else origin})
+    if stored_reference:
+        service.store.save({'map_id': 'old-field', 'map_type': 'outdoor', 'version': 'a'*16, 'schema_version':2,
+                            'reference_point': stored_reference, 'origin_wgs84': origin,
+                            'network': {'nodes': [], 'roads': []}})
+        service.load_map('old-field')
+    assert service.config['origin_wgs84'] == origin
+    for kind, message in [('fix', {'latitude':30.1, 'longitude':120.1}),
+                          ('rtk_status', {'receiver_quality':4, 'fix_age_s':0., 'measurement_age_s':0.}),
+                          ('gait', {'code':4097}),
+                          ('localization', {'capture_ready':True, 'grade':'fixed',
+                            'coordinate_reference': {'frame_id':'map', 'axes':'east_north',
+                              'reference_point':'base_link', 'origin_wgs84':origin,
+                              'map_offset_xy_m':[0.,0.], 'antenna_xy_m':[-.11,0.]},
+                            'pose':{'x':1.,'y':2.,'yaw':0.}, 'pose_age_s':0., 'pose_stamp_s':1.})]:
+        service.observe(kind, message, kind)
+    assert service.status()['ready']
+    service.capture({'action':'start', 'new_map':True})
+    assert service.recorder.session['parent_map_id'] is None
+    assert service.recorder.session['origin_wgs84'] == origin
+    service.close()
+
+
+@pytest.mark.parametrize('version,point', [(1, 'base_link'), (2, 'gnss_antenna'), (2, None)])
+def test_robot_load_rejects_legacy_map_formats(tmp_path, version, point):
+    origin = {'latitude':30., 'longitude':120.}
+    service = Mapping(tmp_path, {'reference_point':'base_link', 'origin_wgs84':origin})
+    service.store.save({'map_id':'legacy', 'map_type':'outdoor', 'schema_version':version,
+                        'reference_point':point, 'origin_wgs84':origin, 'version':'a'*16})
+    with pytest.raises(ValueError, match='Unsupported outdoor map format'):
+        service.load_map('legacy')
+    assert service.current is None and service.config['origin_wgs84'] == origin
+
+
+def test_start_from_scratch_replaces_draft_without_loading_a_map(mapping):
+    feed(mapping, 0)
+    mapping.draft = {'old': True}
+    with pytest.raises(ValueError, match='discard'):
+        mapping.capture({'action':'start', 'new_map':True})
+    mapping.capture({'action':'start', 'new_map':True, 'discard_draft':True})
+    assert mapping.current is None and mapping.draft is None and mapping.merge is None
+    assert mapping.recorder.session['parent_map_id'] is None
+    assert mapping.recorder.session['state'] == 'recording'
+    mapping.close()
+
+
 def finish(service, name):
     service.capture({"action": "stop"})
     value = service.merge

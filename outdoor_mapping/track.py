@@ -1,4 +1,4 @@
-"""Portable trajectory filtering extracted from outdoorNav."""
+"""Fit ordered coordinates; timestamps only identify acquisition outages."""
 import math
 from statistics import median
 
@@ -6,10 +6,7 @@ PARAMETERS = {
     "hampel_window": 11,
     "hampel_min_threshold_m": 0.5,
     "hampel_sigma": 3,
-    "max_speed_m_s": 3,
     "max_gap_s": 2,
-    "stationary_duration_s": 10,
-    "stationary_radius_m": 0.5,
     "smoothing_weights": [1, 4, 6, 4, 1],
     "max_smoothing_displacement_m": 0.3,
     "turn_degrees": 25,
@@ -24,49 +21,6 @@ def distance(a, b):
 
 def center(points):
     return {axis: median(p[axis] for p in points) for axis in ("x", "y")}
-
-
-def collapse_stops(points):
-    result, stops = [], []
-    i = 0
-    while i < len(points):
-        j = i + 1
-        while (
-            j < len(points)
-            and points[j]["time_s"] - points[i]["time_s"]
-            < PARAMETERS["stationary_duration_s"]
-        ):
-            j += 1
-        window = points[i : j + 1]
-        if (
-            j < len(points)
-            and max(distance(p, center(window)) for p in window)
-            <= PARAMETERS["stationary_radius_m"]
-        ):
-            anchor = center(window)
-            j += 1
-            while (
-                j < len(points)
-                and distance(points[j], anchor) <= PARAMETERS["stationary_radius_m"]
-            ):
-                j += 1
-            group = points[i:j]
-            representative = {**group[-1], **center(group), "stationary": True,
-                              "source_start_index": group[0]["index"]}
-            result.append(representative)
-            stops.append(
-                {
-                    "from_utc": group[0]["utc"],
-                    "to_utc": group[-1]["utc"],
-                    "count": len(group),
-                    "position": center(group),
-                }
-            )
-            i = j
-        else:
-            result.append(points[i])
-            i += 1
-    return result, stops
 
 
 def smooth(points):
@@ -116,7 +70,6 @@ def smooth(points):
 def filter_track(points):
     rejected, usable = [], []
     half_window = PARAMETERS["hampel_window"] // 2
-    max_speed = PARAMETERS["max_speed_m_s"]
     for i, point in enumerate(points):
         if point["quality"] not in (2, 4, 5):
             rejected.append(
@@ -135,18 +88,15 @@ def filter_track(points):
             PARAMETERS["hampel_min_threshold_m"],
             PARAMETERS["hampel_sigma"] * 1.4826 * mad,
         )
-        # The bypass check prevents a real corner or a persistent shift being erased as a spike.
+        # An isolated excursion returns to its local neighborhood. Preserve
+        # corners and sustained displacement; neither needs a speed estimate.
         spike = False
         if 0 < i < len(points) - 1:
             before, after = points[i - 1], points[i + 1]
-            incoming = distance(before, point) / (point["time_s"] - before["time_s"])
-            outgoing = distance(point, after) / (after["time_s"] - point["time_s"])
-            bypass = distance(before, after) / (after["time_s"] - before["time_s"])
             spike = (
                 distance(point, mid) > threshold
-                and incoming > max_speed
-                and outgoing > max_speed
-                and bypass <= max_speed
+                and min(distance(before, point), distance(point, after)) > threshold
+                and distance(before, after) <= threshold
             )
         if spike:
             rejected.append(
@@ -161,22 +111,22 @@ def filter_track(points):
     gaps = []
     unavailable = {p["index"] for p in points if p["quality"] not in (2, 4, 5)}
 
+    def elapsed(a, b):
+        return b.get("pose_stamp_s", b["time_s"]) - a.get("pose_stamp_s", a["time_s"])
+
     def interrupted(a, b):
-        dt = b["time_s"] - a["time_s"]
         return (
-            dt > PARAMETERS["max_gap_s"]
-            or distance(a, b) / dt > max_speed
+            elapsed(a, b) > PARAMETERS["max_gap_s"]
             or any(a["index"] < i < b["index"] for i in unavailable)
         )
 
     for a, b in zip(usable, usable[1:]):
-        dt = b["time_s"] - a["time_s"]
         if interrupted(a, b):
             gaps.append(
                 {
                     "from_utc": a["utc"],
                     "to_utc": b["utc"],
-                    "duration_s": dt,
+                    "duration_s": elapsed(a, b),
                     "distance_m": distance(a, b),
                     "reason": "gap_or_discontinuity",
                 }
@@ -184,23 +134,17 @@ def filter_track(points):
     chunks, chunk = [], []
     for point in usable:
         if chunk:
-            dt = point["time_s"] - chunk[-1]["time_s"]
             if interrupted(chunk[-1], point):
                 chunks.append(chunk)
                 chunk = []
         chunk.append(point)
     if chunk:
         chunks.append(chunk)
-    filtered, stops = [], []
-    for chunk in chunks:
-        collapsed, stationary = collapse_stops(chunk)
-        stops.extend(stationary)
-        filtered.append(smooth(collapsed))
+    filtered = [smooth(chunk) for chunk in chunks]
     original = {p["index"]: p for p in usable}
     return filtered, {
         "rejected": rejected,
         "gaps": gaps,
-        "stationary_segments": stops,
         "max_nonstationary_filter_shift_m": max(
             (
                 distance(p, original[p["index"]])

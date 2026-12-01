@@ -113,9 +113,9 @@ class Mapping:
             action = payload.get("action")
             if action == "start":
                 self._quota()
-                if self.draft:
-                    raise ValueError("Save or discard the existing draft before recording again")
                 new_map = bool(payload.get("new_map", False))
+                if self.draft and not (new_map and payload.get("discard_draft") is True):
+                    raise ValueError("Save or discard the existing draft before recording again")
                 self._idle()
                 if self.current and not new_map:
                     require_compatible(self.current, self.config, "append recording")
@@ -128,6 +128,8 @@ class Mapping:
                         self.recorder.close()
                         raise
                     self.current = None
+                    self.draft = None
+                    self.merge = None
                     self.generation += 1
             elif action in ("pause", "resume", "stop", "cancel"):
                 result = self.recorder.control(action)
@@ -266,7 +268,19 @@ class Mapping:
                 raise ValueError("Save or discard the draft before loading another map")
             if has_initial_pose or mode not in ("", "localization"):
                 raise ValueError("Outdoor maps load read-only; GNSS initial-pose seeding is unsupported")
-            self.current = self.store.load(map_id)
+            loaded = self.store.load(map_id)
+            if self.config['reference_point'] == 'base_link':
+                if loaded.get('schema_version') != 2 or loaded.get('reference_point') != 'base_link':
+                    raise ValueError('Unsupported outdoor map format; record a new schema_version=2 base_link map')
+                # Scene binds localization to this origin too. Capture must use
+                # that same frame after loading a map from another session.
+                origin = loaded.get('origin_wgs84')
+                if (not isinstance(origin, dict) or set(origin) != {'latitude', 'longitude'}
+                        or any(type(v) not in (int, float) or not math.isfinite(v) for v in origin.values())
+                        or not -90 < origin['latitude'] < 90 or not -180 <= origin['longitude'] <= 180):
+                    raise ValueError('Loaded base_link map requires a valid origin_wgs84')
+                self.config['origin_wgs84'] = dict(origin)
+            self.current = loaded
             self.merge = None
             self._publish()
             return dict(ok=True, detail="Route map and fixed GNSS origin loaded; no SLAM relocalization performed")
