@@ -42,6 +42,7 @@ def build(points, session_id, origin=None):
     reports, filtered_tracks = [], []
     last_endpoint = None
     last_segment = None
+    last_source_index = None
     for _, group in groups:
         # Filtering cannot erase a gait or quality boundary: groups are processed separately.
         if len(group) < 2:
@@ -51,13 +52,24 @@ def build(points, session_id, origin=None):
         for chunk_index, chunk in enumerate(chunks):
             if chunk_index:
                 last_endpoint = None
+            shared_sample = bool(chunk and last_endpoint and last_segment == chunk[0]["segment"]
+                                 and last_source_index == chunk[0].get("source_start_index", chunk[0]["index"]))
             if len(chunk) < 2:
-                last_endpoint = None
+                if shared_sample:
+                    last_source_index = chunk[-1]["index"]
+                else:
+                    last_endpoint = None
                 continue
             geometry = [point(p) for p in simplify(resample(chunk))]
             if sum(distance(a, b) for a, b in zip(geometry, geometry[1:])) < .05:
+                if shared_sample:
+                    last_source_index = chunk[-1]["index"]
                 continue
             meta = group[-1]
+            # Adjacent semantic groups share a measured sample. Stop compression
+            # can move that sample; retain its provenance rather than joining by distance.
+            if shared_sample:
+                geometry[0] = point(last_endpoint)
             begin = last_endpoint if (last_endpoint and last_segment == meta["segment"]
                                       and distance(last_endpoint, geometry[0]) < 1e-6) else None
             if begin is None:
@@ -73,6 +85,7 @@ def build(points, session_id, origin=None):
                 sources=[session_id], bidirectional=True))
             filtered_tracks.append([dict(p) for p in chunk])
             last_endpoint, last_segment = end, meta["segment"]
+            last_source_index = chunk[-1]["index"]
     if not network["roads"]:
         raise ValueError("No continuous moving trajectory; raw recording is retained")
     return dict(origin_wgs84=origin, network=network, filtered_tracks=filtered_tracks,

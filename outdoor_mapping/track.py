@@ -51,7 +51,8 @@ def collapse_stops(points):
             ):
                 j += 1
             group = points[i:j]
-            representative = {**group[-1], **center(group), "stationary": True}
+            representative = {**group[-1], **center(group), "stationary": True,
+                              "source_start_index": group[0]["index"]}
             result.append(representative)
             stops.append(
                 {
