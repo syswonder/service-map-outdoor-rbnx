@@ -83,13 +83,13 @@ gait:
 
 ## 构建
 
-需要 ROS 2 Humble、colcon 和 Robonix；uv 可选，未安装时使用系统 ROS Python 及已有依赖。六个 map_outdoor 契约和 IDL 已按当前源码的请求/响应补齐在本包 capabilities/，无需修改共享 Robonix。先初始化该源码的 `common_interfaces`、`rcl_interfaces`、`unique_identifier_msgs` 子模块。
+需要 ROS 2 Humble、colcon 和 Robonix；uv 可选，未安装时使用系统 ROS Python 及已有依赖。六个 `map_outdoor` 契约和 ROS IDL 来自 Robonix 中央注册表。先初始化该源码的 `common_interfaces`、`rcl_interfaces`、`unique_identifier_msgs` 子模块。
 
 ```bash
 bash scripts/build.sh
 ```
 
-脚本使用兼容系统 ROS 的 Python 创建 `.venv`，安装本地 Robonix API、生成 gRPC/MCP 客户端并构建 `map` ROS 消息。本地兼容声明位于包内 capabilities/；不提交生成代码。G70 原语的已有包内能力由其自身提供给 Atlas。
+脚本使用兼容系统 ROS 的 Python 创建 `.venv`，安装本地 Robonix API、生成 gRPC/MCP 客户端并构建 `map` ROS 消息。接收机状态使用 G70 的 `robonix/primitive/gnss/rtk_status_json`。
 
 ## 先在电脑上看界面
 

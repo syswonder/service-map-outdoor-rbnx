@@ -42,7 +42,7 @@ class Inputs:
         from map.msg import MapLifecycle
         try:
             fix = self.endpoint("robonix/primitive/gnss/fix", self.config.get("gnss_provider_id", ""))
-            status = self.endpoint("robonix/primitive/gnss/rtk_status", self.config.get("gnss_provider_id", ""))
+            status = self.endpoint("robonix/primitive/gnss/rtk_status_json", self.config.get("gnss_provider_id", ""))
             localization = (self.endpoint('robonix/service/localization/status', self.config.get('localization_provider_id', ''))
                             if self.config.get('reference_point') == 'base_link' else None)
             gait, gait_topic = self.gait_binding()

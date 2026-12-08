@@ -38,7 +38,7 @@ def fixture(control):
         status = node.create_publisher(String, '/outdoor_test/status', 10)
         gait = node.create_publisher(UInt32, '/outdoor_test/actual_gait', 10)
         provider.declare_ros2_topic('robonix/primitive/gnss/fix', '/outdoor_test/fix')
-        provider.declare_ros2_topic('robonix/primitive/gnss/rtk_status', '/outdoor_test/status')
+        provider.declare_ros2_topic('robonix/primitive/gnss/rtk_status_json', '/outdoor_test/status')
 
         actual = [0., 0.]
         published = [0]
