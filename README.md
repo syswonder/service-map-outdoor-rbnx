@@ -89,7 +89,7 @@ gait:
 bash scripts/build.sh
 ```
 
-脚本使用兼容系统 ROS 的 Python 创建 `.venv`，安装本地 Robonix API、生成 gRPC/MCP 客户端并构建 `map` ROS 消息。接收机状态使用 G70 的 `robonix/primitive/gnss/rtk_status_json`。
+脚本使用兼容系统 ROS 的 Python 创建 `.venv`，安装本地 Robonix API、生成 gRPC/MCP 客户端并构建中央 `map` 和 `gnss` ROS 消息。接收机状态使用中央 `robonix/primitive/gnss/rtk_status`。
 
 ## 先在电脑上看界面
 
@@ -101,7 +101,7 @@ source /opt/ros/humble/setup.bash
 source rbnx-build/codegen/ros2_idl/install/setup.bash
 export PYTHONPATH="$(rbnx path robonix-api):${PYTHONPATH:-}"
 .venv/bin/python scripts/integration.py \
-  --robonix /绝对路径/robonix --gnss /绝对路径/primitive-g70-gnss-rbnx \
+  --robonix /绝对路径/robonix \
   --serve --port 50109
 ```
 

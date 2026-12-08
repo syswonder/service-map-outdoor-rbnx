@@ -7,7 +7,7 @@ ssh -p 6003 nvidia@svr.gddg08.top
 rbnx caps
 printenv ROS_DISTRO RMW_IMPLEMENTATION ROS_DOMAIN_ID
 ros2 topic info /gps/fix
-ros2 topic info /gps/rtk_status
+ros2 topic info /gps/gnss_status
 ros2 topic type /MOTION_INFO
 ros2 interface show drdds/msg/MotionInfo
 ros2 topic echo /MOTION_INFO --once

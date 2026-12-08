@@ -16,8 +16,9 @@ for directory in (ROOT, ROOT/'rbnx-build/codegen/proto_gen', ROOT/'rbnx-build/co
 def fixture(control):
     from robonix_api import Primitive, Ok
     import rclpy
+    from gnss.msg import GnssStatus
     from sensor_msgs.msg import NavSatFix
-    from std_msgs.msg import String, UInt32
+    from std_msgs.msg import UInt32
     provider = Primitive(id='synthetic_gnss', namespace='robonix/primitive/gnss', pkg_root=ROOT)
     resources = {}
 
@@ -35,10 +36,10 @@ def fixture(control):
         executor = SingleThreadedExecutor(context=context)
         executor.add_node(node)
         fix = node.create_publisher(NavSatFix, '/outdoor_test/fix', 10)
-        status = node.create_publisher(String, '/outdoor_test/status', 10)
+        status = node.create_publisher(GnssStatus, '/outdoor_test/status', 10)
         gait = node.create_publisher(UInt32, '/outdoor_test/actual_gait', 10)
         provider.declare_ros2_topic('robonix/primitive/gnss/fix', '/outdoor_test/fix')
-        provider.declare_ros2_topic('robonix/primitive/gnss/rtk_status_json', '/outdoor_test/status')
+        provider.declare_ros2_topic('robonix/primitive/gnss/rtk_status', '/outdoor_test/status')
 
         actual = [0., 0.]
         published = [0]
@@ -58,7 +59,16 @@ def fixture(control):
             msg = NavSatFix(latitude=30.+actual[1]/110852., longitude=120.+actual[0]/96486., altitude=0.)
             msg.header.stamp = node.get_clock().now().to_msg()
             msg.status.status = 0
-            status.publish(String(data=json.dumps(dict(receiver_quality=value.get('quality',4),fix_age_s=0.,measurement_age_s=0.))))
+            state = {0: GnssStatus.STATE_NO_FIX, 2: GnssStatus.STATE_DGPS,
+                     4: GnssStatus.STATE_RTK_FIXED, 5: GnssStatus.STATE_RTK_FLOAT}[value.get('quality', 4)]
+            telemetry = GnssStatus(state=state, receiver_quality=GnssStatus.QUALITY_UNKNOWN,
+                                   satellites=GnssStatus.SATELLITES_UNKNOWN,
+                                   fix_stamp=msg.header.stamp, fix_stamp_valid=True,
+                                   hdop=math.nan, differential_age_s=math.nan, correction_age_s=math.nan,
+                                   velocity_age_s=math.nan, speed_accuracy_mps=math.nan,
+                                   link_state=GnssStatus.LINK_UP)
+            telemetry.header.stamp = msg.header.stamp
+            status.publish(telemetry)
             gait.publish(UInt32(data=value.get('gait',0x1001)))
             fix.publish(msg)
         node.create_timer(.05, publish)
@@ -151,7 +161,7 @@ def run(args):
 
     try:
         launch('atlas',['robonix-atlas','--listen',env['ROBONIX_ATLAS'],'--capabilities',
-            str(Path(args.robonix)/'capabilities')+','+str(Path(args.gnss)/'capabilities')])
+            str(Path(args.robonix)/'capabilities')])
         position(0)
         launch('fixture',[sys.executable,__file__,'--fixture',str(control)])
         driver('synthetic_gnss',0)
@@ -248,7 +258,6 @@ if __name__=='__main__':
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--fixture',type=Path)
     parser.add_argument('--robonix',type=Path)
-    parser.add_argument('--gnss',type=Path)
     parser.add_argument('--output',default=str(ROOT/'rbnx-build/integration'))
     parser.add_argument('--domain',type=int,default=179)
     parser.add_argument('--port',type=int,default=0)
@@ -256,10 +265,10 @@ if __name__=='__main__':
     args=parser.parse_args()
     if args.fixture:
         fixture(args.fixture)
-    elif args.robonix and args.gnss:
+    elif args.robonix:
         try:
             run(args)
         except KeyboardInterrupt:
             pass
     else:
-        parser.error('--robonix and --gnss are required')
+        parser.error('--robonix is required')
