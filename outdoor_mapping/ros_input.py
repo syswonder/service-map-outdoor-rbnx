@@ -1,6 +1,7 @@
 """Subscribe to discovered inputs and publish only map identity."""
 import json
 import logging
+import math
 import threading
 
 log = logging.getLogger(__name__)
@@ -64,24 +65,33 @@ class Inputs:
                         seen = True
                     raw = message_to_ordereddict(msg)
                     value = dict(raw)
-                    if kind in ("rtk_status", "localization"):
+                    if kind == "rtk_status":
+                        stamp = msg.header.stamp
+                        age = (self.node.get_clock().now().nanoseconds
+                               - stamp.sec * 1_000_000_000 - stamp.nanosec) / 1e9
+                        # Keep the numeric grades used by existing map recordings.
+                        quality = {msg.STATE_RTK_FIXED: 4, msg.STATE_RTK_FLOAT: 5,
+                                   msg.STATE_DGPS: 2}.get(msg.state)
+                        value = {
+                            "receiver_quality": quality if msg.fix_stamp_valid and age >= -.1 else None,
+                            "fix_age_s": msg.fix_age_s + max(0., age) if msg.fix_age_s >= 0 else None,
+                            "measurement_age_s": msg.measurement_age_s + max(0., age) if msg.measurement_age_s >= 0 else None,
+                            "raw_message": raw,
+                        }
+                    elif kind == "localization":
                         try:
                             value = json.loads(raw["data"])
                             if not isinstance(value, dict):
-                                raise ValueError("RTK status must contain an object")
-                            if kind == "rtk_status":
-                                value["raw_message"] = raw
-                            if kind == 'localization':
-                                import math
-                                stamp = value.get('status_stamp_s')
-                                age = self.node.get_clock().now().nanoseconds/1e9-stamp if type(stamp) in (int,float) else float('inf')
-                                if not math.isfinite(age) or age < -.1 or age > self.mapping.config['input_timeout_s']:
-                                    value['ready'] = False
-                                    value['estimate_valid'] = False
-                                    value['capture_ready'] = False
-                                    value['capture_block_reason'] = 'localization_status_stale'
-                                elif type(value.get('pose_age_s')) in (int,float):
-                                    value['pose_age_s'] += max(0.,age)
+                                raise ValueError("Localization status must contain an object")
+                            stamp = value.get('status_stamp_s')
+                            age = self.node.get_clock().now().nanoseconds/1e9-stamp if type(stamp) in (int,float) else float('inf')
+                            if not math.isfinite(age) or age < -.1 or age > self.mapping.config['input_timeout_s']:
+                                value['ready'] = False
+                                value['estimate_valid'] = False
+                                value['capture_ready'] = False
+                                value['capture_block_reason'] = 'localization_status_stale'
+                            elif type(value.get('pose_age_s')) in (int,float):
+                                value['pose_age_s'] += max(0.,age)
                         except (ValueError, KeyError) as error:
                             value = {"raw_message": raw, "error": str(error)}
                     elif kind == "gait":
@@ -97,7 +107,7 @@ class Inputs:
             for kind, topic, msg_type in (
                 ("localization", localization, "std_msgs/msg/String"),
                 ("fix", fix, "sensor_msgs/msg/NavSatFix"),
-                ("rtk_status", status, "std_msgs/msg/String"),
+                ("rtk_status", status, "gnss/msg/GnssStatus"),
                 ("gait", gait_topic, gait.get("msg_type", "drdds/msg/MotionInfo")),
             ):
                 if topic is None or (kind == "gait" and wheeled):

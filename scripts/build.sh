@@ -18,6 +18,6 @@ set +u
 source "${ROS_SETUP:-/opt/ros/${ROS_DISTRO:-humble}/setup.bash}"
 set -u
 cd "$PKG/rbnx-build/codegen/ros2_idl"
-CMAKE_BUILD_PARALLEL_LEVEL=4 colcon build --packages-select map \
+CMAKE_BUILD_PARALLEL_LEVEL=4 colcon build --packages-select map gnss \
   --cmake-args "-DPython3_EXECUTABLE=$PY" "-DPYTHON_EXECUTABLE=$PY"
 touch "$PKG/rbnx-build/.rbnx-built"
